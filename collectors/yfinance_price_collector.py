@@ -31,6 +31,7 @@ from typing import Dict, List, Optional
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from api.yfinance_client import YFinanceClient, RateLimitedError, MAX_LOOKBACK_DAYS
+from collectors.intraday_hygiene import clean_1h_rows
 from db.questdb_client import QuestDBClient
 from config.tables import (
     TABLE_ACTIONS_PRODUCTION,
@@ -130,6 +131,10 @@ class YFinancePriceCollector:
             None,                      # gmtoffset — yfinance gives none
             r['source'], now,
         ) for r in records]
+
+        if interval == '1h' and self.target_table == TABLE_PRICES_PRODUCTION:
+            rows, stats = clean_1h_rows(rows)
+            logger.info("1h hygiene for %s: %s", symbol, stats)
 
         self.db.insert_price_data(rows, table=self.target_table)
 

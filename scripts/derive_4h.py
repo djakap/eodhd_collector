@@ -23,6 +23,7 @@ Usage:
 
 import argparse
 import os
+import re
 import sys
 import time
 from typing import Optional
@@ -45,7 +46,9 @@ BUCKET = ("CASE WHEN hour(timestamp) IN (2,3,4) "
           "THEN dateadd('h',6,date_trunc('day',timestamp)) END")
 
 
-def derive(since: str = None, *, symbol: Optional[str] = None) -> int:
+def derive(since: str = None, *, symbol: Optional[str] = None, table: str = TABLE) -> int:
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", table):
+        raise ValueError("invalid table name")
     conn = psycopg2.connect(host=QUESTDB_HOST, port=QUESTDB_PG_PORT, user=QUESTDB_USER,
                             password=QUESTDB_PASSWORD, database=QUESTDB_DATABASE)
     conn.autocommit = True
@@ -59,11 +62,11 @@ def derive(since: str = None, *, symbol: Optional[str] = None) -> int:
         where += " AND symbol = %s"
 
     insert_sql = f"""
-        INSERT INTO {TABLE}
+        INSERT INTO {table}
         SELECT symbol, '4h' as interval, {BUCKET} as ts,
             first(open), max(high), min(low), last(close), last(adjusted_close),
             sum(volume), 0, 'derived_4h', now()
-        FROM {TABLE}
+        FROM {table}
         WHERE {where}
         GROUP BY symbol, {BUCKET}
     """
@@ -73,7 +76,7 @@ def derive(since: str = None, *, symbol: Optional[str] = None) -> int:
         cur.execute(insert_sql)
     time.sleep(6)      # let the WAL apply before counting
     scope = f" (>= {since})" if since else ""
-    count_sql = (f"SELECT count() FROM {TABLE} WHERE interval='4h'"
+    count_sql = (f"SELECT count() FROM {table} WHERE interval='4h'"
                  + (f" AND timestamp >= '{since}'" if since else ""))
     if symbol:
         count_sql += " AND symbol = %s"

@@ -12,8 +12,8 @@ path would make. That keeps hourly intraday collection light enough to run every
 hour without tripping yfinance's rate limit — the whole reason "all 651, hourly"
 is feasible.
 
-The current hour's bar is partial and updates on each fetch (DEDUP replaces on the
-business key); the 21:30 end-of-day run finalises it. Downstream analysis that
+Off-hour forming bars are dropped by hygiene; DEDUP cannot replace one with a
+different timestamp. On-hour bars update on each fetch. Downstream analysis that
 needs only settled bars should exclude the current, still-forming period.
 """
 
@@ -31,6 +31,7 @@ warnings.filterwarnings('ignore')
 from prefect import flow, task, get_run_logger
 
 from db.questdb_client import QuestDBClient
+from collectors.intraday_hygiene import clean_1h_rows
 from flows.fundamentals_flow import load_symbols
 from scripts.derive_4h import derive as derive_4h
 
@@ -71,6 +72,9 @@ def write_and_derive(rows: List) -> Dict:
     log = get_run_logger()
     if not rows:
         return {'written': 0, 'symbols': 0}
+
+    rows, stats = clean_1h_rows(rows)
+    log.info("1h hygiene: %s", stats)
 
     db = QuestDBClient()
     db.connect()

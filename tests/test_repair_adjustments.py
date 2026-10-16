@@ -65,12 +65,16 @@ def test_t2_consistent_overlap_is_not_corrected(symbol):
     assert decision.reason == "k within 1% of 1"
 
 
-def _gate_rows(count, ratio, *, first="2026-01-02T02:00:00"):
+def _gate_rows(count, ratio, *, first="2026-01-02T02:00:00", session=False):
     start = datetime.fromisoformat(first)
     fresh = []
     stored = [("2026-01-01T02:00:00", 10.0, 10.0, 10.0, 10.0)]
     for offset in range(count):
-        timestamp = start + timedelta(hours=offset)
+        if session:
+            day, hour_index = divmod(offset, 6)
+            timestamp = start + timedelta(days=day, hours=(2, 3, 4, 6, 7, 8)[hour_index] - 2)
+        else:
+            timestamp = start + timedelta(hours=offset)
         fresh.append(
             {
                 "timestamp": timestamp.isoformat(),
@@ -219,7 +223,7 @@ class _ReadOnlyConnection:
 class _ReadOnlyProvider:
     def get_price_history(self, symbol, interval, **_kwargs):
         assert (symbol, interval) == ("SPLIT.JK", "1h")
-        return _gate_rows(20, 0.25)[1]
+        return _gate_rows(20, 0.25, session=True)[1]
 
     def write(self, *_args, **_kwargs):
         raise AssertionError("provider must not write")
@@ -235,7 +239,7 @@ def test_t7_plan_repairs_is_read_only_with_fakes(monkeypatch):
     )
     monkeypatch.setattr(repair, "fetch_stale_actions", lambda _cursor: [])
     monkeypatch.setattr(repair, "series_state", lambda _cursor, _symbol, _interval: (1, "hash"))
-    stored, _fresh_rows = _gate_rows(20, 0.25)
+    stored, _fresh_rows = _gate_rows(20, 0.25, session=True)
     full_rows = [
         ("SPLIT.JK", "1h", datetime.fromisoformat(row[0]), *row[1:], None, 100, None,
          "intraday", datetime(2026, 7, 21))
@@ -253,6 +257,38 @@ def test_t7_plan_repairs_is_read_only_with_fakes(monkeypatch):
     assert plan["target_count"] == 1
     assert plan["targets"][0]["symbol"] == "SPLIT.JK"
     assert plan["targets"][0]["tail_decision"]["operation"] == "multiply"
+    from collectors.intraday_hygiene import clean_1h_rows
+
+    assert clean_1h_rows(full_rows)[0] == full_rows
+    assert len(repair.normalise_1h_prices(_gate_rows(20, 0.25)[1])) < 20
+
+
+def test_t11_cuan_plan_normalises_both_sides_but_keeps_raw_tail(monkeypatch):
+    run = ScaleRun("CUAN.JK", "1h", "2024-08-20", "2025-07-14", 20, 0.1)
+    monkeypatch.setattr(repair, "fetch_joined_days", lambda _cursor, interval: {"CUAN.JK": []})
+    monkeypatch.setattr(repair, "find_scale_runs", lambda _symbol, interval, _rows: [run] if interval == "1h" else [])
+    monkeypatch.setattr(repair, "fetch_stale_actions", lambda _cursor: [])
+    monkeypatch.setattr(repair, "series_state", lambda _cursor, _symbol, _interval: (1, "hash"))
+    raw = _stored("CUAN.JK")
+    full_rows = [("CUAN.JK", "1h", datetime.fromisoformat(row[0]), *row[1:],
+                  None, 100, None, "intraday", None) for row in raw]
+    monkeypatch.setattr(repair, "load_stored_1h", lambda _cursor, _symbol: full_rows)
+    monkeypatch.setattr(repair, "load_splits", lambda _cursor, _symbol: _splits("CUAN.JK"))
+
+    class Provider:
+        def get_price_history(self, *_args, **_kwargs):
+            return _fresh("CUAN.JK")
+
+    plan = repair.plan_repairs(_ReadOnlyConnection(), Provider(), today="2026-10-04")
+    item = plan["targets"][0]
+    decision = item["tail_decision"]
+    assert decision["overlap"] == 1167
+    assert decision["edge_run"] == 1011
+    assert decision["k"] == pytest.approx(0.1)
+    assert decision["operation"] == "multiply"
+    assert decision["factor"] == 10.0
+    assert decision["tail_bars"] == 191
+    assert item["tail_rows_to_write"] == 224
 
 
 class _ApplyDB:

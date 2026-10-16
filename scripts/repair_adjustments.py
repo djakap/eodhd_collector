@@ -19,6 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from api.yfinance_client import RateLimitedError, YFinanceClient
 from collectors.yfinance_price_collector import YFinancePriceCollector
+from collectors.intraday_hygiene import normalise_1h_prices
 from config.db_config import (
     QUESTDB_DATABASE,
     QUESTDB_HOST,
@@ -397,11 +398,12 @@ def plan_repairs(connection, provider, *, cap=None, today=None) -> RepairPlan:
                         start=start.isoformat(),
                     )
                     decision = decide_tail(
-                        _decision_rows(stored_rows),
-                        fresh,
+                        normalise_1h_prices(_decision_rows(stored_rows)),
+                        normalise_1h_prices(fresh),
                         load_splits(cursor, target.symbol),
                     )
                     item["tail_decision"] = asdict(decision)
+                    item["tail_rows_to_write"] = 0
                     plan.fresh_1h[target.symbol] = fresh
                     if decision.window_first:
                         first = _as_datetime(decision.window_first)
@@ -410,6 +412,7 @@ def plan_repairs(connection, provider, *, cap=None, today=None) -> RepairPlan:
                         ]
                     else:
                         plan.tail_rows[target.symbol] = []
+                    item["tail_rows_to_write"] = len(plan.tail_rows[target.symbol])
                 plan["targets"].append(item)
             except RateLimitedError:
                 raise
