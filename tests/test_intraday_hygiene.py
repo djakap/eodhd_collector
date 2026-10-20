@@ -280,18 +280,19 @@ def test_t14_build_uses_own_insert_and_keeps_null_or_naive_created(monkeypatch, 
     class Cursor:
         def __init__(self):
             self.rows = []
-            self.pos = 0
 
-        def execute(self, sql, _params=None):
+        def execute(self, sql, params=None):
             statements.append(sql)
-            if sql == migration.AFTERNOON_SQL:
-                self.rows = source
-                self.pos = 0
+            if "SELECT DISTINCT symbol" in sql:
+                self.rows = [(symbol,) for symbol in ("X.JK", "Y.JK", "Z.JK")]
+            elif sql == migration.AFTERNOON_SYMBOL_SQL:
+                self.rows = [row for row in source if row[0] == params[0]]
+
+        def fetchall(self):
+            return self.rows
 
         def fetchmany(self, size):
-            result = self.rows[self.pos:self.pos + size]
-            self.pos += len(result)
-            return result
+            raise AssertionError("the per-symbol reader uses fetchall")
 
         def close(self):
             pass
@@ -316,3 +317,110 @@ def test_t14_build_uses_own_insert_and_keeps_null_or_naive_created(monkeypatch, 
     assert by_symbol["Y.JK"][11].tzinfo is None
     assert by_symbol["Z.JK"][11] is None and by_symbol["Z.JK"][2].hour == 8
     assert isinstance(_as_utc(None), datetime)
+
+
+def test_t16_build_and_verify_data_reads_are_symbol_bounded(monkeypatch):
+    statements = []
+
+    class Cursor:
+        def __init__(self):
+            self.sql = ""
+
+        def execute(self, sql, params=None):
+            self.sql = sql
+            statements.append((sql, params))
+
+        def fetchall(self):
+            if "SELECT DISTINCT symbol" in self.sql:
+                return [("X.JK",)]
+            if "GROUP BY interval" in self.sql:
+                return [("1h", 0), ("4h", 0)]
+            return []
+
+        def fetchone(self):
+            return (0,)
+
+    cursor = Cursor()
+    assert list(migration._merge_rows(cursor)) == []
+    build_reads = statements[:]
+    assert any(sql == migration.AFTERNOON_SYMBOL_SQL for sql, _ in build_reads)
+    assert all("symbol = %s" in sql and params == ("X.JK",)
+               for sql, params in build_reads if sql == migration.AFTERNOON_SYMBOL_SQL)
+
+    statements.clear()
+    monkeypatch.setattr(migration, "_table_exists", lambda *_args: True)
+    monkeypatch.setattr(migration, "dry_run", lambda _cur: {
+        "expected_twin_1h": 0, "off_hour_affected_4h_buckets": [],
+    })
+    monkeypatch.setattr(migration, "_record", lambda *_args: "/records/fake.json")
+    assert migration.verify(cursor)
+    checks = {
+        "V3": [(sql, params) for sql, params in statements if "sum(volume), last(close)" in sql],
+        "V4": [(sql, params) for sql, params in statements if "interval='4h' AND symbol = %s" in sql],
+        "V5": [(sql, params) for sql, params in statements
+               if sql == migration.AFTERNOON_SYMBOL_SQL or
+               "timestamp, created_at FROM" in sql],
+    }
+    for label, reads in checks.items():
+        assert reads, f"{label} sent no per-symbol data SELECT"
+        assert all(sql.lstrip().upper().startswith("SELECT") and "symbol = %s" in sql
+                   and params == ("X.JK",) for sql, params in reads)
+    assert "symbol = %s" not in migration.AFTERNOON_SQL  # rev-5 negative control
+
+
+def test_t17_off_hour_rows_exclude_their_own_4h_buckets_only(monkeypatch, capsys):
+    morning = datetime(2026, 9, 1, 2)
+    afternoon = datetime(2026, 9, 1, 6)
+    unaffected = datetime(2026, 9, 2, 2)
+
+    class DryCursor:
+        def __init__(self):
+            self.sql = ""
+
+        def execute(self, sql, _params=None):
+            self.sql = sql
+
+        def fetchone(self):
+            return (0,)
+
+        def fetchall(self):
+            if "GROUP BY interval" in self.sql:
+                return [("1h", 2), ("4h", 3)]
+            if "AS bucket FROM" in self.sql:
+                return [("X.JK", morning.replace(minute=55), morning),
+                        ("X.JK", afternoon.replace(minute=30), afternoon)]
+            return []
+
+    census = migration.dry_run(DryCursor())
+    assert census["off_hour_affected_4h_buckets"] == [
+        {"symbol": "X.JK", "bucket": morning.isoformat()},
+        {"symbol": "X.JK", "bucket": afternoon.isoformat()},
+    ]
+    assert "2 buckets" in capsys.readouterr().out
+
+    class VerifyCursor:
+        def __init__(self):
+            self.sql = ""
+
+        def execute(self, sql, _params=None):
+            self.sql = sql
+
+        def fetchone(self):
+            return (0,)
+
+        def fetchall(self):
+            if "GROUP BY interval" in self.sql:
+                return [("1h", 0), ("4h", 3)]
+            if "SELECT DISTINCT symbol" in self.sql:
+                return [("X.JK",)]
+            if "interval='4h' AND symbol = %s" in self.sql:
+                value = 2 if f"FROM {migration.NEW}" in self.sql else 1
+                return [("X.JK", ts, value, value, value, value, value)
+                        for ts in (morning, afternoon, unaffected)]
+            return []
+
+    monkeypatch.setattr(migration, "_table_exists", lambda *_args: True)
+    monkeypatch.setattr(migration, "dry_run", lambda _cur: census)
+    monkeypatch.setattr(migration, "_record", lambda *_args: "/records/fake.json")
+    assert not migration.verify(VerifyCursor())
+    assert "V4 4h buckets: 1 mismatches" in capsys.readouterr().out

@@ -36,8 +36,22 @@ in that directory. On the MAC snapshot, run only `--dry-run` and the read-only
 volume report; no build, verify or swap.
 
 Production order is owner-operated on LINUX: verify a backup, pause all
-`stock_data` writers, deploy the code, dry-run, build, verify, swap, resume
-writers, then run the DATA-003 repair and inspect the next nightly guard. Old
+`stock_data` writers, deploy the code, then run dry-run, build, verify and swap
+in the same memory-capped throwaway-container form of QCF-014 § 16 (not via
+`docker compose exec prefect-worker`). Check at least 3 GB host headroom before
+the 2 GB-capped container. From the collector directory, use this form for
+each mode, adding `--build`, `--verify` or `--swap --writers-paused` in order:
+
+```sh
+docker run --rm --memory=2g --memory-swap=2g --network eodhd_collector_default \
+    --env-file .env -e QUESTDB_HOST=questdb -e QUESTDB_PG_PORT=8812 \
+    -v eodhd_collector_backups:/backup eodhd_collector-prefect-worker \
+    python scripts/migrate_intraday_hygiene.py
+```
+
+Keep its migration records on the backup volume;
+the swap needs the passing verify record in that directory. Resume writers,
+then run the DATA-003 repair and inspect the next nightly guard. Old
 `stock_data` is retained as `stock_data_prehygiene` for rollback. Results
 measured before the swap are not directly comparable with post-swap intraday
 research and require re-baselining.
