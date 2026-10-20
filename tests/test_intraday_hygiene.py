@@ -322,6 +322,18 @@ def test_t14_build_uses_own_insert_and_keeps_null_or_naive_created(monkeypatch, 
 def test_t16_build_and_verify_data_reads_are_symbol_bounded(monkeypatch):
     statements = []
 
+    def data_reads(sent):
+        reads = []
+        for sql, params in sent:
+            normalized = " ".join(sql.upper().split())
+            if not normalized.startswith("SELECT") or "FROM STOCK_DATA" not in normalized:
+                continue
+            if normalized.startswith(("SELECT DISTINCT SYMBOL", "SELECT INTERVAL, COUNT()",
+                                      "SELECT COUNT()")):
+                continue
+            reads.append((sql, params))
+        return reads
+
     class Cursor:
         def __init__(self):
             self.sql = ""
@@ -343,9 +355,9 @@ def test_t16_build_and_verify_data_reads_are_symbol_bounded(monkeypatch):
     cursor = Cursor()
     assert list(migration._merge_rows(cursor)) == []
     build_reads = statements[:]
-    assert any(sql == migration.AFTERNOON_SYMBOL_SQL for sql, _ in build_reads)
+    assert data_reads(build_reads)
     assert all("symbol = %s" in sql and params == ("X.JK",)
-               for sql, params in build_reads if sql == migration.AFTERNOON_SYMBOL_SQL)
+               for sql, params in data_reads(build_reads))
 
     statements.clear()
     monkeypatch.setattr(migration, "_table_exists", lambda *_args: True)
@@ -365,7 +377,11 @@ def test_t16_build_and_verify_data_reads_are_symbol_bounded(monkeypatch):
         assert reads, f"{label} sent no per-symbol data SELECT"
         assert all(sql.lstrip().upper().startswith("SELECT") and "symbol = %s" in sql
                    and params == ("X.JK",) for sql, params in reads)
-    assert "symbol = %s" not in migration.AFTERNOON_SQL  # rev-5 negative control
+    assert len(data_reads(statements)) == sum(map(len, checks.values()))
+    assert all("symbol = %s" in sql and params == ("X.JK",)
+               for sql, params in data_reads(statements))
+    assert data_reads([(migration.AFTERNOON_SQL, None)])  # rev-5 negative control
+    assert "symbol = %s" not in migration.AFTERNOON_SQL
 
 
 def test_t17_off_hour_rows_exclude_their_own_4h_buckets_only(monkeypatch, capsys):
@@ -387,8 +403,10 @@ def test_t17_off_hour_rows_exclude_their_own_4h_buckets_only(monkeypatch, capsys
             if "GROUP BY interval" in self.sql:
                 return [("1h", 2), ("4h", 3)]
             if "AS bucket FROM" in self.sql:
-                return [("X.JK", morning.replace(minute=55), morning),
-                        ("X.JK", afternoon.replace(minute=30), afternoon)]
+                assert derive_4h.BUCKET in self.sql
+                off_hour_rows = (morning.replace(minute=55), afternoon.replace(minute=30))
+                return [("X.JK", ts, ts.replace(hour=2 if ts.hour < 5 else 6, minute=0))
+                        for ts in off_hour_rows]
             return []
 
     census = migration.dry_run(DryCursor())
