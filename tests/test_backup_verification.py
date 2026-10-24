@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import tarfile
 import logging
+import yaml
 
 import pytest
 
@@ -515,3 +516,64 @@ def test_t18_failed_copy_cleans_partial_and_retry_succeeds(tmp_path, failed_suff
     assert (destination / f"{stem}.tar.gz").read_bytes() == (source / f"{stem}.tar.gz").read_bytes()
     assert (destination / f"{stem}.manifest.json").read_bytes() == (source / f"{stem}.manifest.json").read_bytes()
     assert list(destination.glob("*.partial")) == []
+
+
+def test_t19_backup_copy_schedule_and_deployment_contract():
+    deployments = yaml.safe_load((ROOT / "prefect.yaml").read_text(encoding="utf-8"))["deployments"]
+    copy = next(item for item in deployments if item["name"] == "backup-copy")
+    backup = next(item for item in deployments if item["name"] == "questdb-backup")
+    assert copy["parameters"] == {"latest_only": True}
+    assert copy["work_pool"]["name"] == "host-pool"
+    assert copy["pull"] == [{"prefect.deployments.steps.set_working_directory": {
+        "directory": "/home/djp/quant/eodhd_collector"
+    }}]
+    assert copy["schedules"] == [{
+        "cron": "0 17 * * 0", "timezone": "Asia/Jakarta", "active": True,
+        "parameters": {"latest_only": False},
+    }]
+    assert backup["schedules"] == [{
+        "cron": "30 16 * * 0", "timezone": "Asia/Jakarta", "active": True,
+    }]
+    backup_minute, backup_hour, backup_dom, backup_month, backup_weekday = backup["schedules"][0]["cron"].split()
+    copy_minute, copy_hour, copy_dom, copy_month, copy_weekday = copy["schedules"][0]["cron"].split()
+    assert (backup_dom, backup_month, backup_weekday) == (copy_dom, copy_month, copy_weekday) == ("*", "*", "0")
+    assert int(copy_hour) * 60 + int(copy_minute) - int(backup_hour) * 60 - int(backup_minute) == 30
+
+
+def test_t20_prefect_both_registration_paths_keep_schedule(tmp_path):
+    from prefect.cli.deploy import _config, _schedules
+
+    worker_script = (ROOT / "scripts/run_host_worker.sh").read_text(encoding="utf-8")
+    assert "--name backup-copy" in worker_script
+    assert all(flag not in worker_script for flag in ("--cron", "--interval", "--rrule", "--timezone"))
+
+    def replay(path):
+        configs, _actions = _config._load_deploy_configs_and_actions(path)
+        all_config = next(config for config in _config._pick_deploy_configs(
+            configs, deploy_all=True
+        ) if config["name"] == "backup-copy")
+        host_configs = _config._pick_deploy_configs(configs, names=["backup-copy"])
+        assert len(host_configs) == 1
+        host_config, _variables = _config._apply_cli_options_to_deploy_config(
+            host_configs[0], {
+                "names": ["backup-copy"], "work_pool_name": "host-pool",
+                "param": ["latest_only=true"],
+            },
+        )
+        assert host_config["parameters"] == {"latest_only": True}
+        assert host_config["work_pool"]["name"] == "host-pool"
+        return [_schedules._construct_schedules(config, {}) for config in (all_config, host_config)]
+
+    expected = replay(ROOT / "prefect.yaml")
+    for schedules in expected:
+        assert len(schedules) == 1
+        assert schedules[0]["schedule"].cron == "0 17 * * 0"
+        assert schedules[0]["schedule"].timezone == "Asia/Jakarta"
+        assert schedules[0]["active"] is True
+        assert schedules[0]["parameters"] == {"latest_only": False}
+
+    control = yaml.safe_load((ROOT / "prefect.yaml").read_text(encoding="utf-8"))
+    next(config for config in control["deployments"] if config["name"] == "backup-copy")["schedules"] = []
+    control_path = tmp_path / "prefect.yaml"
+    control_path.write_text(yaml.safe_dump(control), encoding="utf-8")
+    assert replay(control_path) == [[], []]

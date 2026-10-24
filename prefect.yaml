@@ -140,7 +140,12 @@ deployments:
           directory: /home/djp/quant/eodhd_collector
     parameters:
       latest_only: true
-    schedules: []  # manual only — trigger from UI after running questdb-backup
+    schedules:
+      - cron: "0 17 * * 0"   # Sunday 17:00 WIB, 30 min after questdb-backup (16:30)
+        timezone: "Asia/Jakarta"
+        active: true
+        parameters:
+          latest_only: false   # a scheduled run copies every missing pair
 
   # Weekly data quality check — OHLC validation, metadata cleanup, new symbols, partition monitor
   - name: data-quality
