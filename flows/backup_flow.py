@@ -229,6 +229,10 @@ def verify_archive(backup: Dict) -> Dict:
     A truncated or CRC-damaged gzip still has a plausible file size, so the old
     `size > 0` check would pass it. Streaming every member forces gzip to validate
     its CRC32 and is the only way to know the archive is actually restorable.
+
+    Compare the file paths archived by the writer (stat before tar.add) with
+    regular members streamed here plus hardlink members resolved to regular
+    members already streamed. Both file count and bytes include hardlink names.
     """
     logger = get_run_logger()
     archive_path = Path(backup['path'])
@@ -238,8 +242,18 @@ def verify_archive(backup: Dict) -> Dict:
 
     read_files = 0
     read_bytes = 0
+    streamed_regular_bytes = {}
     with tarfile.open(archive_path, "r:gz") as tar:
         for member in tar:
+            if member.islnk():
+                if member.linkname not in streamed_regular_bytes:
+                    raise RuntimeError(
+                        f"Unresolved hardlink member {member.name}: "
+                        f"target {member.linkname} was not streamed"
+                    )
+                read_files += 1
+                read_bytes += streamed_regular_bytes[member.linkname]
+                continue
             if not member.isfile():
                 continue
             handle = tar.extractfile(member)
@@ -247,8 +261,11 @@ def verify_archive(backup: Dict) -> Dict:
                 raise RuntimeError(f"Unreadable member in archive: {member.name}")
             # Stream in chunks — some column files are large and this runs in a
             # memory-capped container.
+            member_bytes = 0
             while chunk := handle.read(4 * 1024 * 1024):
-                read_bytes += len(chunk)
+                member_bytes += len(chunk)
+            streamed_regular_bytes[member.name] = member_bytes
+            read_bytes += member_bytes
             read_files += 1
 
     if read_files != backup['source_files']:

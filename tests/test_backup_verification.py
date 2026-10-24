@@ -5,10 +5,13 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import tarfile
+import logging
 
 import pytest
 
 import db.integrity_check as integrity
+import flows.backup_flow as backup_flow
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -325,3 +328,102 @@ def test_t10_compose_uses_external_named_backup_volume():
         "    name: eodhd_collector_backups\n"
         "    external: true\n"
     ) in compose_text
+
+
+def _hardlink_backup(tmp_path, monkeypatch):
+    data = tmp_path / "questdb-data"
+    backup_dir = tmp_path / "backup"
+    data.mkdir()
+    backup_dir.mkdir()
+    (data / "a").write_bytes(b"a" * 100)
+    os.link(data / "a", data / "a_link")
+    monkeypatch.setattr(backup_flow, "QUESTDB_DATA_PATH", data)
+    monkeypatch.setattr(backup_flow, "BACKUP_DIR", backup_dir)
+    monkeypatch.setattr(backup_flow, "get_run_logger", lambda: logging.getLogger("backup-test"))
+    return backup_flow.create_backup.fn("questdb_backup_test")
+
+
+def test_t11_nonempty_hardlink_tree_verifies(tmp_path, monkeypatch):
+    backup = _hardlink_backup(tmp_path, monkeypatch)
+    with tarfile.open(backup["path"], "r:gz") as tar:
+        assert any(member.islnk() for member in tar)
+    verified = backup_flow.verify_archive.fn(backup)
+    assert verified == {"verified_files": backup["source_files"],
+                        "verified_bytes": backup["source_bytes"]}
+    assert backup["source_files"] == 2
+    assert backup["source_bytes"] == 200
+
+
+def test_t12_short_missing_unresolved_and_byte_shortfall_fail(tmp_path, monkeypatch):
+    backup = _hardlink_backup(tmp_path, monkeypatch)
+    original = Path(backup["path"])
+    original_bytes = original.read_bytes()
+
+    original.write_bytes(original_bytes[:len(original_bytes) // 2])
+    with pytest.raises((RuntimeError, tarfile.TarError, EOFError, OSError)):
+        backup_flow.verify_archive.fn(backup)
+    original.write_bytes(original_bytes)
+
+    # A complete gzip containing fewer regular members still fails the count.
+    missing = original.with_name("missing.tar.gz")
+    with tarfile.open(missing, "w:gz") as tar:
+        for name in ("questdb-data", "questdb-data/a"):
+            source = tmp_path / name
+            tar.add(source, arcname=name, recursive=False)
+    with pytest.raises(RuntimeError, match="Archive incomplete"):
+        backup_flow.verify_archive.fn({**backup, "path": str(missing)})
+
+    unresolved = original.with_name("unresolved.tar.gz")
+    with tarfile.open(unresolved, "w:gz") as tar:
+        member = tarfile.TarInfo("questdb-data/a_link")
+        member.type = tarfile.LNKTYPE
+        member.linkname = "questdb-data/missing"
+        tar.addfile(member)
+    with pytest.raises(RuntimeError, match="questdb-data/a_link.*questdb-data/missing"):
+        backup_flow.verify_archive.fn({**backup, "path": str(unresolved)})
+
+    with pytest.raises(RuntimeError, match="Archive size mismatch"):
+        backup_flow.verify_archive.fn({**backup, "source_bytes": backup["source_bytes"] + 1})
+
+
+def test_t13_manifest_counts_include_hardlink_paths(tmp_path, monkeypatch):
+    backup = _hardlink_backup(tmp_path, monkeypatch)
+    verified = backup_flow.verify_archive.fn(backup)
+    manifest_path = backup_flow.write_manifest.fn("questdb_backup_test", {"tables": {}}, backup, verified)
+    stored = json.loads(Path(manifest_path).read_text(encoding="utf-8"))["archive"]
+    with tarfile.open(backup["path"], "r:gz") as tar:
+        members = list(tar)
+    assert sum(member.isfile() or member.islnk() for member in members) == 2
+    assert stored["source_files"] == stored["verified_files"] == 2
+    assert stored["source_bytes"] == stored["verified_bytes"] == 200
+
+
+def _indexed_crlf_paths(repository):
+    result = subprocess.run(
+        ["git", "ls-files", "--eol"], cwd=repository, check=True,
+        text=True, capture_output=True,
+    )
+    return [line.split("\t", 1)[1] for line in result.stdout.splitlines()
+            if line.split("\t", 1)[0].split()[0] in {"i/crlf", "i/mixed"}]
+
+
+def test_t14_tracked_line_endings_are_lf_with_positive_control(tmp_path):
+    assert (ROOT / ".gitattributes").read_text(encoding="utf-8").splitlines()[-1] == "* text=auto eol=lf"
+    assert _indexed_crlf_paths(ROOT) == []
+    paths = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, check=True, capture_output=True).stdout
+    attrs = subprocess.run(
+        ["git", "check-attr", "-z", "--stdin", "eol"], cwd=ROOT, input=paths,
+        check=True, capture_output=True,
+    ).stdout.split(b"\0")
+    assert all(attrs[index + 2] == b"lf" for index in range(0, len(attrs) - 1, 3))
+
+    control = tmp_path / "control"
+    control.mkdir()
+    subprocess.run(["git", "init", "-q", str(control)], check=True)
+    (control / "crlf.txt").write_bytes(b"one\r\ntwo\r\n")
+    subprocess.run(["git", "-c", "core.autocrlf=false", "add", "crlf.txt"], cwd=control, check=True)
+    subprocess.run([
+        "git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+        "commit", "-qm", "control",
+    ], cwd=control, check=True)
+    assert _indexed_crlf_paths(control) == ["crlf.txt"]
