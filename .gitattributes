@@ -1,0 +1,3 @@
+# Keep LF in the WSL clone even when GitHub Desktop uses core.autocrlf=true;
+# CRLF shebangs make host backup scripts unexecutable.
+* text=auto eol=lf
