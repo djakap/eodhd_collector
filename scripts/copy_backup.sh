@@ -40,6 +40,8 @@ SKIPPED=0
 MANIFEST_COPIED=0
 MANIFEST_SKIPPED=0
 MISSING_MANIFEST=0
+ACTIVE_PARTIAL=""
+trap 'if [ -n "$ACTIVE_PARTIAL" ]; then rm -f "$ACTIVE_PARTIAL"; fi' EXIT
 
 while IFS= read -r FILEPATH; do
     FILENAME=$(basename "$FILEPATH")
@@ -53,7 +55,10 @@ while IFS= read -r FILEPATH; do
         SKIPPED=$((SKIPPED + 1))
     else
         echo -n "COPY  $FILENAME ... "
-        docker exec "$CONTAINER" cat "$FILEPATH" > "$DEST"
+        ACTIVE_PARTIAL="$DEST.partial"
+        docker exec "$CONTAINER" cat "$FILEPATH" > "$ACTIVE_PARTIAL"
+        mv "$ACTIVE_PARTIAL" "$DEST"
+        ACTIVE_PARTIAL=""
         SIZE=$(du -h "$DEST" | cut -f1)
         echo "done ($SIZE)"
         COPIED=$((COPIED + 1))
@@ -67,7 +72,10 @@ while IFS= read -r FILEPATH; do
         MANIFEST_SKIPPED=$((MANIFEST_SKIPPED + 1))
     else
         echo -n "COPY  $MANIFEST_FILENAME ... "
-        docker exec "$CONTAINER" cat "$MANIFEST_PATH" > "$MANIFEST_DEST"
+        ACTIVE_PARTIAL="$MANIFEST_DEST.partial"
+        docker exec "$CONTAINER" cat "$MANIFEST_PATH" > "$ACTIVE_PARTIAL"
+        mv "$ACTIVE_PARTIAL" "$MANIFEST_DEST"
+        ACTIVE_PARTIAL=""
         echo "done"
         MANIFEST_COPIED=$((MANIFEST_COPIED + 1))
     fi

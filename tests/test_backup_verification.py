@@ -231,6 +231,10 @@ case "$1" in
         done | sort
         ;;
     cat)
+        if [ "$(basename "$2")" = "${FAKE_FAIL_NAME:-}" ]; then
+            printf partial
+            exit 3
+        fi
         cat "$FAKE_BACKUP_DIR/$(basename "$2")"
         ;;
     test)
@@ -427,3 +431,87 @@ def test_t14_tracked_line_endings_are_lf_with_positive_control(tmp_path):
         "commit", "-qm", "control",
     ], cwd=control, check=True)
     assert _indexed_crlf_paths(control) == ["crlf.txt"]
+
+
+def test_t16_archive_uses_partial_name_until_tar_closes(tmp_path, monkeypatch):
+    data = tmp_path / "questdb-data"
+    output = tmp_path / "backup"
+    data.mkdir()
+    output.mkdir()
+    (data / "a").write_bytes(b"payload")
+    monkeypatch.setattr(backup_flow, "QUESTDB_DATA_PATH", data)
+    monkeypatch.setattr(backup_flow, "BACKUP_DIR", output)
+    monkeypatch.setattr(backup_flow, "get_run_logger", lambda: logging.getLogger("backup-test"))
+    final = output / "questdb_backup_test.tar.gz"
+    partial = output / "questdb_backup_test.tar.gz.partial"
+    original_add = tarfile.TarFile.add
+
+    def check_while_adding(tar, *args, **kwargs):
+        assert partial.exists()
+        assert not final.exists()
+        assert not partial.match("questdb_backup_*.tar.gz")
+        return original_add(tar, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(tarfile.TarFile, "add", check_while_adding)
+        result = backup_flow.create_backup.fn("questdb_backup_test")
+    assert result["path"] == str(final)
+    assert final.exists()
+    assert not partial.exists()
+
+    final.unlink()
+
+    def fail_while_adding(tar, *args, **kwargs):
+        assert partial.exists() and not final.exists()
+        raise RuntimeError("synthetic tar failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(tarfile.TarFile, "add", fail_while_adding)
+        with pytest.raises(RuntimeError, match="synthetic tar failure"):
+            backup_flow.create_backup.fn("questdb_backup_test")
+    assert not final.exists()
+    assert not partial.exists()
+
+
+def test_t17_rotation_removes_orphans_and_stale_partials(tmp_path, monkeypatch):
+    output = tmp_path / "backup"
+    output.mkdir()
+    monkeypatch.setattr(backup_flow, "BACKUP_DIR", output)
+    monkeypatch.setattr(backup_flow, "get_run_logger", lambda: logging.getLogger("backup-test"))
+    good = output / "questdb_backup_2026-01-01.tar.gz"
+    good.write_bytes(b"archive")
+    manifest = output / "questdb_backup_2026-01-01.manifest.json"
+    manifest.write_text("{}", encoding="utf-8")
+    orphan = output / "questdb_backup_2026-01-02.tar.gz"
+    orphan.write_bytes(b"unverified")
+    stale = output / "questdb_backup_2026-01-03.tar.gz.partial"
+    stale.write_bytes(b"incomplete")
+    backup_flow.cleanup_old_backups.fn(1)
+    assert good.exists() and manifest.exists()
+    assert not orphan.exists() and not stale.exists()
+
+
+@pytest.mark.parametrize("failed_suffix", ["tar.gz", "manifest.json"])
+def test_t18_failed_copy_cleans_partial_and_retry_succeeds(tmp_path, failed_suffix):
+    project, source, env = _copy_fixture(tmp_path)
+    stem = "questdb_backup_2026-09-27_125240"
+    _write_pair(source, stem)
+    (source / f"{stem}.tar.gz.partial").write_bytes(b"unfinished")
+    env["FAKE_FAIL_NAME"] = f"{stem}.{failed_suffix}"
+    failed = subprocess.run(
+        [project / "scripts/copy_backup.sh"], env=env, text=True, capture_output=True
+    )
+    assert failed.returncode != 0
+    destination = project / "backups"
+    assert not (destination / f"{stem}.{failed_suffix}").exists()
+    assert list(destination.glob("*.partial")) == []
+    assert not (destination / f"{stem}.tar.gz.partial").exists()
+
+    env.pop("FAKE_FAIL_NAME")
+    retried = subprocess.run(
+        [project / "scripts/copy_backup.sh"], env=env, text=True, capture_output=True
+    )
+    assert retried.returncode == 0
+    assert (destination / f"{stem}.tar.gz").read_bytes() == (source / f"{stem}.tar.gz").read_bytes()
+    assert (destination / f"{stem}.manifest.json").read_bytes() == (source / f"{stem}.manifest.json").read_bytes()
+    assert list(destination.glob("*.partial")) == []

@@ -145,6 +145,7 @@ def snapshot_complete():
 def create_backup(backup_name: str) -> Dict:
     logger = get_run_logger()
     archive_path = BACKUP_DIR / f"{backup_name}.tar.gz"
+    partial_path = BACKUP_DIR / f"{backup_name}.tar.gz.partial"
 
     # Entries are added one at a time rather than with a single recursive tar.add.
     # QuestDB rewrites partition directories on merge and removes the superseded
@@ -172,7 +173,7 @@ def create_backup(backup_name: str) -> Dict:
     vanished = 0
 
     try:
-        with tarfile.open(archive_path, "w:gz") as tar:
+        with tarfile.open(partial_path, "w:gz") as tar:
             for path in entries:
                 arcname = Path("questdb-data") / path.relative_to(QUESTDB_DATA_PATH)
                 try:
@@ -191,13 +192,14 @@ def create_backup(backup_name: str) -> Dict:
                         last_pct = pct - (pct % 10)
                         logger.info(f"  {last_pct}% — {done_bytes/1e9:.2f} / "
                                     f"{total_bytes/1e9:.2f} GB")
+        os.replace(partial_path, archive_path)
     except BaseException:
         # A half-written archive still opens and reads cleanly up to the truncation
         # point, so it is indistinguishable from a good one by eye and would occupy a
         # retention slot. Leaving it behind is worse than having no archive at all.
-        if archive_path.exists():
-            archive_path.unlink()
-            logger.error(f"Backup failed — removed partial archive {archive_path.name}")
+        if partial_path.exists():
+            partial_path.unlink()
+            logger.error(f"Backup failed — removed partial archive {partial_path.name}")
         raise
 
     if vanished:
@@ -322,6 +324,9 @@ def cleanup_old_backups(keep: int):
     was actually verified.
     """
     logger = get_run_logger()
+    for partial in BACKUP_DIR.glob("questdb_backup_*.tar.gz.partial"):
+        partial.unlink()
+        logger.warning(f"Deleted stale partial archive: {partial.name}")
     archives = sorted(BACKUP_DIR.glob("questdb_backup_*.tar.gz"))
 
     complete = []
