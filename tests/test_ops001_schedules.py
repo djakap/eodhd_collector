@@ -2,7 +2,6 @@
 
 from copy import deepcopy
 from datetime import date, datetime, timezone
-import logging
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock
@@ -212,7 +211,7 @@ def test_t5_started_inside_but_finished_after_cutoff(deployments):
 
 
 @pytest.mark.parametrize("state", ["RUNNING", "CRASHED", "missing", "api-error", "COMPLETED"])
-def test_t6_nightly_notice_and_summary(state, monkeypatch, caplog):
+def test_t6_nightly_notice_and_summary(state, monkeypatch):
     from flows import nightly_check_flow as nightly
 
     lookup = Mock(return_value=state == "COMPLETED")
@@ -222,7 +221,8 @@ def test_t6_nightly_notice_and_summary(state, monkeypatch, caplog):
         "settled": "2026-11-03", "total": 1, "coverage": 1, "coverage_ratio": 1.0,
         "laggards": [], "missing_entirely": [], "stale_days": 0,
     }
-    monkeypatch.setattr(nightly, "get_run_logger", lambda: logging.getLogger("ops001-t6"))
+    logger = Mock()
+    monkeypatch.setattr(nightly, "get_run_logger", lambda: logger)
     monkeypatch.setattr(nightly, "_verification_completed", lookup)
     monkeypatch.setattr(nightly, "self_heal_wal", lambda: 0)
     monkeypatch.setattr(nightly, "check_partition_readability", lambda: 0)
@@ -236,7 +236,10 @@ def test_t6_nightly_notice_and_summary(state, monkeypatch, caplog):
         "settled": "2026-11-03", "coverage": 1, "laggards": 0, "healed": 0,
     }
     lookup.assert_called_once_with()
-    assert caplog.messages.count("verifikasi belum selesai") == (state != "COMPLETED")
+    if state == "COMPLETED":
+        logger.warning.assert_not_called()
+    else:
+        logger.warning.assert_called_once_with("verifikasi belum selesai")
 
 
 def test_t6_lookup_filters_deployment_wib_date_and_state(monkeypatch):
