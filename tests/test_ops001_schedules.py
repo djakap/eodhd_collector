@@ -54,7 +54,7 @@ PARAMETERS_AT_BASE = {
     "test-run": {
         "stocks_file": "config/syariah_stocks.txt", "collect_price": True,
         "collect_actions": True, "intraday_days": 30, "skip_intraday": True,
-        "skip_validation": True, "update_mode": False, "skip_duplicate_check": False,
+        "skip_validation": True, "update_mode": False, "skip_duplicate_check": True,
         "limit": 5,
     },
     "backup-copy": {"latest_only": True},
@@ -75,7 +75,7 @@ PARAMETERS_AT_BASE = {
     },
     "intraday-live": {"stocks_file": "config/syariah_stocks.txt"},
     "yfinance-actions": {"stocks_file": "config/syariah_stocks.txt"},
-    "bulk-eod": {"exchange": "JK", "collect_price": True, "collect_actions": True},
+    "bulk-eod": {"exchange": "JK", "collect_eod": True, "collect_actions": True},
 }
 ALLOWED_PATHS = {
     "prefect.yaml",
