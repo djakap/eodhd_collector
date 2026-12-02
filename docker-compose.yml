@@ -55,6 +55,8 @@ services:
     environment:
       - PREFECT_SERVER_API_HOST=0.0.0.0
       - PREFECT_UI_API_URL=http://localhost:4200/api
+      - PREFECT_SERVER_SERVICES_SCHEDULER_MIN_RUNS=1
+      - PREFECT_SERVER_SERVICES_SCHEDULER_MIN_SCHEDULED_TIME=PT0S
     volumes:
       - prefect_data:/root/.prefect
     healthcheck:

@@ -528,16 +528,17 @@ def test_t19_backup_copy_schedule_and_deployment_contract():
         "directory": "/home/djp/quant/eodhd_collector"
     }}]
     assert copy["schedules"] == [{
-        "cron": "0 17 * * 0", "timezone": "Asia/Jakarta", "active": True,
+        "cron": "40 8 * * 1", "timezone": "Asia/Jakarta", "active": True,
         "parameters": {"latest_only": False},
     }]
     assert backup["schedules"] == [{
-        "cron": "30 16 * * 0", "timezone": "Asia/Jakarta", "active": True,
+        "cron": "5 8 * * 1", "timezone": "Asia/Jakarta", "active": True,
     }]
     backup_minute, backup_hour, backup_dom, backup_month, backup_weekday = backup["schedules"][0]["cron"].split()
     copy_minute, copy_hour, copy_dom, copy_month, copy_weekday = copy["schedules"][0]["cron"].split()
-    assert (backup_dom, backup_month, backup_weekday) == (copy_dom, copy_month, copy_weekday) == ("*", "*", "0")
-    assert int(copy_hour) * 60 + int(copy_minute) - int(backup_hour) * 60 - int(backup_minute) == 30
+    assert (backup_dom, backup_month, backup_weekday) == (copy_dom, copy_month, copy_weekday) == ("*", "*", "1")
+    # The archive takes up to 29 minutes. A larger gap still lets it finish first.
+    assert int(copy_hour) * 60 + int(copy_minute) - int(backup_hour) * 60 - int(backup_minute) >= 30
 
 
 def test_t20_prefect_both_registration_paths_keep_schedule(tmp_path):
@@ -567,7 +568,7 @@ def test_t20_prefect_both_registration_paths_keep_schedule(tmp_path):
     expected = replay(ROOT / "prefect.yaml")
     for schedules in expected:
         assert len(schedules) == 1
-        assert schedules[0]["schedule"].cron == "0 17 * * 0"
+        assert schedules[0]["schedule"].cron == "40 8 * * 1"
         assert schedules[0]["schedule"].timezone == "Asia/Jakarta"
         assert schedules[0]["active"] is True
         assert schedules[0]["parameters"] == {"latest_only": False}

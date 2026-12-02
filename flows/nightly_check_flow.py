@@ -27,13 +27,18 @@ import io
 import os
 import sys
 from contextlib import redirect_stdout
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Dict, Iterable, List, Mapping
+from zoneinfo import ZoneInfo
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import psycopg2
 from prefect import flow, task, get_run_logger
+from prefect.client.orchestration import get_client
+from prefect.client.schemas.filters import FlowRunFilter
+from prefect.context import FlowRunContext
+from prefect.states import StateType
 
 from config.db_config import (
     QUESTDB_HOST, QUESTDB_PG_PORT, QUESTDB_USER,
@@ -310,9 +315,38 @@ def heal_adjustments() -> Dict:
     return summary
 
 
+def _verification_completed() -> bool:
+    context = FlowRunContext.get()
+    if context is None:
+        return False
+
+    wib = ZoneInfo("Asia/Jakarta")
+    expected = context.flow_run.expected_start_time or datetime.now(wib)
+    day = expected.astimezone(wib).date()
+    start = datetime.combine(day, time.min, tzinfo=wib)
+    # Prefect's upper bound is inclusive, so keep next day's midnight out.
+    end = start + timedelta(days=1, microseconds=-1)
+    with get_client(sync_client=True) as client:
+        deployment = client.read_deployment_by_name("yfinance Price Update/yfinance-price-verify")
+        return bool(client.read_flow_runs(
+            flow_run_filter=FlowRunFilter(
+                deployment_id={"any_": [deployment.id]},
+                expected_start_time={"after_": start, "before_": end},
+                state={"type": {"any_": [StateType.COMPLETED]}},
+            ),
+            limit=1,
+        ))
+
+
 @flow(name="Nightly Data Check", log_prints=True)
 def nightly_check_flow(stocks_file: str = "config/syariah_stocks.txt") -> Dict:
     log = get_run_logger()
+    try:
+        verified = _verification_completed()
+    except Exception:
+        verified = False
+    if not verified:
+        log.warning("verifikasi belum selesai")
 
     # 0. un-stick any suspended WAL before anything reads stock_data — a
     #    suspended table serves stale data that looks perfectly plausible.
