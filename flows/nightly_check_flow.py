@@ -273,6 +273,7 @@ def heal_adjustments() -> Dict:
                 provider=collector.api,
                 cap=ADJUSTMENT_HEAL_CAP,
             )
+            log.info(f"Adjustment heal queue: {getattr(plan, 'queue_summary', {})}")
             plan["mode"] = "nightly"
             summary["planned"] = plan["target_count"]
             summary["deferred"] = plan["deferred"]

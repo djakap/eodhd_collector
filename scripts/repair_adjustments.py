@@ -138,6 +138,57 @@ def select_targets(scale_runs, stale_actions, known_scale_runs) -> list[RepairTa
     ]
 
 
+def load_last_attempted(directory) -> tuple[dict[str, datetime], int]:
+    """Return the latest recorded attempt per symbol in UTC and the skipped count."""
+    attempts = {}
+    skipped = 0
+    try:
+        entries = list(Path(directory).iterdir())
+    except FileNotFoundError:
+        return attempts, skipped
+
+    for path in entries:
+        if path.name.endswith(".tmp"):
+            skipped += 1
+            continue
+        if not path.name.endswith(("_nightly.json", "_cli.json")):
+            continue
+        try:
+            if path.is_symlink() or not path.is_file():
+                raise ValueError("record must be a regular file")
+            record = json.loads(path.read_text(encoding="utf-8"))
+            stamp, targets = record["applied_at"], record["targets"]
+            if not isinstance(stamp, str) or not isinstance(targets, list):
+                raise ValueError("invalid attempt record")
+            applied_at = _as_datetime(stamp).replace(tzinfo=timezone.utc)
+            symbols = {item["symbol"] for item in targets}
+            if any(not isinstance(symbol, str) or not symbol for symbol in symbols):
+                raise ValueError("invalid attempt symbol")
+        except (OSError, ValueError, TypeError, KeyError, OverflowError, RecursionError):
+            skipped += 1
+            continue
+
+        for symbol in symbols:
+            if symbol not in attempts or applied_at > attempts[symbol]:
+                attempts[symbol] = applied_at
+    return attempts, skipped
+
+
+def order_targets(targets, last_attempted) -> list[RepairTarget]:
+    """Put targets without a record first, then oldest attempts and split ties."""
+
+    def key(target):
+        attempted = last_attempted.get(target.symbol)
+        return (
+            attempted is not None,
+            _as_datetime(attempted) if attempted is not None else datetime.min,
+            not target.split_style,
+            target.symbol,
+        )
+
+    return sorted(targets, key=key)
+
+
 def _record_value(record, name, position):
     if isinstance(record, dict):
         return record.get(name)
@@ -360,6 +411,8 @@ def plan_repairs(connection, provider, *, cap=None, today=None) -> RepairPlan:
                 scale_runs.extend(find_scale_runs(symbol, interval, joined[symbol]))
         stale_actions = fetch_stale_actions(cursor)
         all_targets = select_targets(scale_runs, stale_actions, KNOWN_SCALE_RUNS)
+        last_attempted, skipped_records = load_last_attempted(ADJUSTMENT_REPAIR_DIR)
+        all_targets = order_targets(all_targets, last_attempted)
         selected = all_targets if cap is None else all_targets[:cap]
 
         plan = RepairPlan(
@@ -370,9 +423,22 @@ def plan_repairs(connection, provider, *, cap=None, today=None) -> RepairPlan:
             deferred=max(0, len(all_targets) - len(selected)),
             targets=[],
             errors=[],
+            ordering="least_recently_attempted",
         )
+        oldest_selected = min(
+            (last_attempted[target.symbol] for target in selected if target.symbol in last_attempted),
+            default=None,
+        )
+        # Log metadata stays outside the JSON mapping.
+        plan.queue_summary = {
+            "total_targets": len(all_targets),
+            "never_attempted": sum(target.symbol not in last_attempted for target in all_targets),
+            "oldest_selected": oldest_selected.isoformat() if oldest_selected is not None else None,
+            "skipped_records": skipped_records,
+        }
         for target in selected:
             try:
+                attempted = last_attempted.get(target.symbol)
                 intervals = ["d", "w", "m"]
                 if target.split_style:
                     intervals.extend(["1h", "4h"])
@@ -388,6 +454,7 @@ def plan_repairs(connection, provider, *, cap=None, today=None) -> RepairPlan:
                         for interval in intervals
                     },
                     "tail_decision": None,
+                    "last_attempted": attempted.isoformat() if attempted is not None else None,
                 }
                 if target.split_style:
                     stored_rows = load_stored_1h(cursor, target.symbol)
