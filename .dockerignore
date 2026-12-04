@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+*.pyo
+.env
+.git/
+.gitignore
+logs/
+data/
+*.png
+*.log
+.vscode/
+*.md
+!README.md

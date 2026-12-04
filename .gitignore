@@ -146,7 +146,6 @@ logs/
 .prefect/
 
 # Docker
-.dockerignore
 
 # Secrets (service account keys, rclone config)
 secrets/
