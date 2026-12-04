@@ -59,6 +59,7 @@ class YFinancePriceCollector:
                  actions_table: str = TABLE_ACTIONS_PRODUCTION):
         self.update_mode = update_mode
         self.update_window = update_window
+        self.min_1h_start: Optional[str] = None
         self.target_table = target_table
         self.actions_table = actions_table
         self.api = YFinanceClient()
@@ -179,6 +180,8 @@ class YFinancePriceCollector:
                                                  start=start, end=end, period=span)
             written = self._store(symbol, interval, records)
             if written:
+                if interval == '1h' and (self.min_1h_start is None or start < self.min_1h_start):
+                    self.min_1h_start = start
                 logger.info(f"{symbol} {interval}: {written} bars")
             total += written
         return total

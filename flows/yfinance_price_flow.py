@@ -23,16 +23,23 @@ import os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import logging
+from time import sleep
 from typing import Dict, List, Optional
 
 from prefect import flow, task, get_run_logger
 
 from api.yfinance_client import RateLimitedError
 from collectors.yfinance_price_collector import YFinancePriceCollector
+from config.tables import TABLE_PRICES_PRODUCTION
 from config.yfinance_config import YF_CIRCUIT_BREAKER, YF_PRICE_TABLE
 from flows.fundamentals_flow import load_symbols
+from scripts.derive_4h import derive
+from scripts.repair_adjustments import _connect, wait_for_wal
 
 logger = logging.getLogger(__name__)
+
+# Heuristic upper bound for the server to commit flushed ILP rows into WAL.
+ILP_SETTLE_SECONDS = 5
 
 
 @task(name="Collect yfinance prices", retries=1, retry_delay_seconds=300)
@@ -93,7 +100,37 @@ def collect_prices(symbols: List[str], update_mode: bool,
         'intraday_bars': totals['intraday'],
         'action_records': totals['actions'],
         'aborted': aborted,
+        'min_1h_start': collector.min_1h_start,
+        'target_table': collector.target_table,
     }
+
+
+@task(name="Derive 4h after yfinance price collection", retries=1, retry_delay_seconds=60)
+def derive_4h_after_update(since: str) -> int:
+    log = get_run_logger()
+    sleep(ILP_SETTLE_SECONDS)
+    connection = _connect()
+    try:
+        connection.autocommit = True
+        wait_for_wal(connection.cursor())
+    finally:
+        connection.close()
+
+    bars = derive(since=since)
+    log.info(f"4h di-derive ulang sejak {since}: {bars} bar dalam cakupan")
+    return bars
+
+
+def _derive_collected_4h(result: Dict, log) -> None:
+    target = result['target_table']
+    since = result['min_1h_start']
+    result.update(derive_4h_since=None, derive_4h_bars=None)
+    if target != TABLE_PRICES_PRODUCTION:
+        log.info(f"derive 4h dilewati: target {target} bukan kanonis")
+        result['derive_4h_skipped'] = 'non_canonical_table'
+    elif since is not None:
+        bars = derive_4h_after_update(since)
+        result.update(derive_4h_since=since, derive_4h_bars=bars)
 
 
 @flow(name="yfinance Price Backfill", log_prints=True)
@@ -107,6 +144,7 @@ def backfill_flow(stocks_file: str = "config/syariah_stocks.txt",
     log.info(f"Backfilling {len(symbols)} symbols into {YF_PRICE_TABLE}")
     result = collect_prices(symbols, update_mode=False, update_window=0,
                             skip_intraday=skip_intraday, skip_actions=False)
+    _derive_collected_4h(result, log)
     log.info(f"Backfill result: {result}")
     return result
 
@@ -125,6 +163,7 @@ def update_flow(stocks_file: str = "config/syariah_stocks.txt",
     # rate-limit exposure of every evening run. actions_flow refreshes them weekly.
     result = collect_prices(symbols, update_mode=True, update_window=update_window,
                             skip_intraday=skip_intraday, skip_actions=True)
+    _derive_collected_4h(result, log)
     log.info(f"Update result: {result}")
     return result
 
