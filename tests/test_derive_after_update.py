@@ -194,13 +194,16 @@ def test_t5_aborted_collection_derives_from_the_first_symbol(monkeypatch, collec
     collection.limited = "B.JK"
     _fake_derivation(monkeypatch, collection.events)
 
-    result = flow.update_flow.fn()
+    with pytest.raises(RuntimeError, match=r"^RUN TIDAK LENGKAP — update_flow.*aborted"):
+        flow.update_flow.fn()
 
-    assert result["aborted"] is True
-    assert result["symbols_total"] == 3
-    assert result["intraday_bars"] == 4
+    summary = collection.log.info.call_args.args[0]
+    assert summary.startswith("Update result: ")
+    assert "'aborted': True" in summary
+    assert "'symbols_total': 3" in summary
+    assert "'intraday_bars': 4" in summary
     assert _calls(collection, "collect") == [("A.JK",), ("B.JK",)]
-    assert _calls(collection, "derive") == [(result["min_1h_start"],)] == [("2026-11-20",)]
+    assert _calls(collection, "derive") == [("2026-11-20",)]
 
 
 @pytest.mark.parametrize("fails", [False, True], ids=["success", "both_attempts_fail"])

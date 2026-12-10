@@ -33,6 +33,7 @@ from collectors.yfinance_price_collector import YFinancePriceCollector
 from config.tables import TABLE_PRICES_PRODUCTION
 from config.yfinance_config import YF_CIRCUIT_BREAKER, YF_PRICE_TABLE
 from flows.fundamentals_flow import load_symbols
+from flows.run_outcome import raise_if_incomplete
 from scripts.derive_4h import derive
 from scripts.repair_adjustments import _connect, wait_for_wal
 
@@ -165,6 +166,16 @@ def update_flow(stocks_file: str = "config/syariah_stocks.txt",
                             skip_intraday=skip_intraday, skip_actions=True)
     _derive_collected_4h(result, log)
     log.info(f"Update result: {result}")
+
+    eod_bars = result['eod_bars']
+    intraday_bars = result['intraday_bars']
+    counts = f"eod_bars={eod_bars}, intraday_bars={intraday_bars}"
+    reasons = []
+    if result['aborted']:
+        reasons.append(f"aborted (rate limit/circuit breaker, {counts})")
+    if eod_bars == 0 and intraday_bars == 0:
+        reasons.append(f"tidak ada simbol yang selesai ({counts})")
+    raise_if_incomplete("update_flow", reasons)
     return result
 
 
@@ -202,6 +213,13 @@ def actions_flow(stocks_file: str = "config/syariah_stocks.txt",
 
     log.info(f"Done: {total:,} action records, {failed} failures"
              + (" (ABORTED EARLY)" if aborted else ""))
+
+    reasons = []
+    if aborted:
+        reasons.append(f"aborted (rate limit, action_records={total})")
+    if total == 0:
+        reasons.append("0 action record dilaporkan")
+    raise_if_incomplete("actions_flow", reasons)
     return {'symbols': len(symbols), 'action_records': total,
             'failed': failed, 'aborted': aborted}
 

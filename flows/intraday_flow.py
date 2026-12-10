@@ -33,6 +33,7 @@ from prefect import flow, task, get_run_logger
 from db.questdb_client import QuestDBClient
 from collectors.intraday_hygiene import clean_1h_rows
 from flows.fundamentals_flow import load_symbols
+from flows.run_outcome import raise_if_incomplete
 from scripts.derive_4h import derive as derive_4h
 
 PROD = 'stock_data'
@@ -103,6 +104,8 @@ def intraday_flow(stocks_file: str = "config/syariah_stocks.txt",
     rows = batch_fetch_1h(symbols, days)
     result = write_and_derive(rows)
     log.info(f"Intraday selesai: {result}")
+    if result['written'] == 0:
+        raise_if_incomplete("intraday_flow", ["0 baris 1h dilaporkan"])
     return result
 
 

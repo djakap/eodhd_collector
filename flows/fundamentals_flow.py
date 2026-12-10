@@ -28,6 +28,7 @@ from api.yfinance_client import YFinanceClient, RateLimitedError
 from db.yfinance_writer import YFinanceWriter
 from config.universe import load_universe
 from config.yfinance_config import YF_CIRCUIT_BREAKER
+from flows.run_outcome import raise_if_incomplete
 
 logger = logging.getLogger(__name__)
 
@@ -260,6 +261,14 @@ def valuation_flow(
 
     result = collect_valuation(symbols)
     log.info(f"Done: {result}")
+
+    rows = result['valuation_rows']
+    reasons = []
+    if result['aborted']:
+        reasons.append(f"aborted (rate limit/circuit breaker, valuation_rows={rows})")
+    if rows == 0:
+        reasons.append("0 baris valuasi ditulis")
+    raise_if_incomplete("valuation_flow", reasons)
     return result
 
 
