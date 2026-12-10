@@ -6,5 +6,9 @@
   "symbol_count": 651,
   "sha256_lf": "6e69606cc1ac5f9b397fa2b46d12503925098ea4990273b386a9f6ee7f2619b9",
   "authority": "djakap/eodhd_collector",
-  "history": "Membership is asserted as of as_of only. No point-in-time history exists and none was reconstructed."
+  "history": "Membership is asserted as of as_of only. No point-in-time history exists and none was reconstructed.",
+  "membership": "current_list_only",
+  "point_in_time": "unsupported",
+  "bias": ["membership", "survivorship"],
+  "bias_note": "This is the current tracked membership list, asserted only on the as_of date. Backtests before as_of omit symbols that left the list (survivorship) and can include symbols before they joined (membership). Earlier results carry both biases because point-in-time membership is unsupported."
 }
