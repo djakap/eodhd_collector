@@ -1,0 +1,30 @@
+{
+  "list_id": "idx-syariah-symbol-quarantine",
+  "version": 1,
+  "as_of": "2026-12-04",
+  "decided_by": "owner, 2026-12-04 (quant-platform-lite planning/briefs/2026-12-04-garis-mvp.md point 1)",
+  "semantics": "Symbols excluded from the research and screening universe. Collection is not affected.",
+  "symbols": [
+    {
+      "symbol": "PPGL.JK",
+      "reason": "pre-split 1h bar left after the 1.66667/1 split of 2026-11-03",
+      "reference": "quant-platform-lite planning/implementations/DATA-009.md, Fase A",
+      "added": "2026-12-04",
+      "exit_condition": "DATA-009 full DONE, or owner decision"
+    },
+    {
+      "symbol": "PSSI.JK",
+      "reason": "d and w history not adjusted for the 1.03333/1 split of 2026-11-06; orphan 1h bars",
+      "reference": "quant-platform-lite planning/implementations/DATA-009.md, Fase A",
+      "added": "2026-12-04",
+      "exit_condition": "DATA-009 full DONE, or owner decision"
+    },
+    {
+      "symbol": "RDTX.JK",
+      "reason": "orphan 1h bars at the pre-split level of the 20/1 split of 2026-11-24",
+      "reference": "quant-platform-lite planning/implementations/DATA-009.md, Fase A",
+      "added": "2026-12-04",
+      "exit_condition": "DATA-009 full DONE, or owner decision"
+    }
+  ]
+}
