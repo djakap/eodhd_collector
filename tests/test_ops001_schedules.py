@@ -68,6 +68,7 @@ PARAMETERS_AT_BASE = {
     "valuation-snapshot": {"stocks_file": "config/syariah_stocks.txt"},
     "data-audit": {},
     "nightly-data-check": {"stocks_file": "config/syariah_stocks.txt"},
+    "screening-1d": {},
     "yfinance-price-backfill": {"stocks_file": "config/syariah_stocks.txt", "skip_intraday": False},
     "yfinance-price-update": {
         "stocks_file": "config/syariah_stocks.txt", "update_window": 7, "skip_intraday": False,

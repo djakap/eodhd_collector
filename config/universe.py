@@ -14,10 +14,13 @@ logger = logging.getLogger(__name__)
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 AUTHORITATIVE_UNIVERSE_PATH = Path(__file__).with_name("syariah_stocks.txt")
 UNIVERSE_MANIFEST_PATH = Path(__file__).with_name("universe.json")
+SYMBOL_QUARANTINE_PATH = Path(__file__).with_name("symbol_quarantine.json")
+SYMBOL_QUARANTINE_SHA256_LF = "107bb4bcdffdb58a438d94f2b59b22f1d7256f8e138da7fe49d777a88e839555"
+SYMBOL_QUARANTINE_COUNT = 3
 
 
 class UniverseContractError(ValueError):
-    """Raised when the authoritative universe disagrees with its manifest."""
+    """Raised when a versioned universe input cannot be verified."""
 
 
 def normalize_lf(content: bytes) -> bytes:
@@ -111,6 +114,29 @@ def universe_statement(
         raise verification_error
 
     return {key: manifest[key] for key in keys}
+
+
+def symbol_quarantine_statement() -> dict[str, Any]:
+    """Return the pinned quarantine hash and its symbol codes."""
+    try:
+        normalized = normalize_lf(SYMBOL_QUARANTINE_PATH.read_bytes())
+    except OSError as error:
+        raise UniverseContractError(f"Could not read the symbol quarantine ({error})") from error
+
+    actual_hash = hashlib.sha256(normalized).hexdigest()
+    if actual_hash != SYMBOL_QUARANTINE_SHA256_LF:
+        raise UniverseContractError(
+            f"Symbol quarantine hash mismatch for {SYMBOL_QUARANTINE_PATH}: "
+            f"expected {SYMBOL_QUARANTINE_SHA256_LF}, got {actual_hash}"
+        )
+
+    entries = json.loads(normalized)["symbols"]
+    if len(entries) != SYMBOL_QUARANTINE_COUNT:
+        raise UniverseContractError(
+            f"Symbol quarantine count mismatch for {SYMBOL_QUARANTINE_PATH}: "
+            f"expected {SYMBOL_QUARANTINE_COUNT}, got {len(entries)}"
+        )
+    return {"sha256_lf": actual_hash, "symbols": [entry["symbol"] for entry in entries]}
 
 
 def load_universe(path: str | Path) -> list[str]:

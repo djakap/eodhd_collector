@@ -246,6 +246,20 @@ deployments:
         timezone: "Asia/Jakarta"
         active: true
 
+  - name: screening-1d
+    entrypoint: flows/screening_flow.py:screening_1d_flow
+    description: "Daily 1d screening report (LITE-003 skeleton: engine not wired; schedule inactive)"
+    work_pool:
+      name: default-agent-pool
+    concurrency_limit:
+      limit: 1
+      collision_strategy: CANCEL_NEW
+    parameters: {}
+    schedules:
+      - cron: "40 20 * * 1-5"
+        timezone: "Asia/Jakarta"
+        active: false
+
   # yfinance price backfill — one-off seed of the shadow table with all history
   # Yahoo offers (decades of d/w/m, ~700 days of 1h). Manual only: it takes ~40
   # minutes and never needs repeating, since update runs keep it current.

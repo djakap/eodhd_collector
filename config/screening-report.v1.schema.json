@@ -1,0 +1,184 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/djakap/quant-platform-lite/contracts/screening-report.v1.schema.json",
+  "title": "qp.screening-report.v1",
+  "description": "Daily screening report written by eodhd_collector (LITE-003) and read by the tradingBot courier (LITE-004). Normative text: contracts/screening-report.v1.md.",
+  "type": "object",
+  "required": [
+    "schema", "as_of_bar", "interval", "generated_at", "status", "label", "execution_model",
+    "engine", "strategies", "universe", "data", "risk", "signals", "rejected", "warnings"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "schema": {"const": "qp.screening-report.v1"},
+    "as_of_bar": {"$ref": "#/$defs/date"},
+    "interval": {"const": "1d"},
+    "generated_at": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?\\+07:00$"
+    },
+    "status": {"enum": ["OK", "PARTIAL", "FAILED"]},
+    "label": {"const": "RESEARCH — belum tervalidasi, bukan sinyal untuk dieksekusi"},
+    "execution_model": {"enum": ["close_T_open_T1", "close_T"]},
+    "engine": {
+      "type": "object",
+      "required": ["repo", "commit"],
+      "additionalProperties": true,
+      "properties": {
+        "repo": {"const": "tradingStrategy"},
+        "commit": {"oneOf": [{"type": "string", "pattern": "^[0-9a-f]{40}$"}, {"type": "null"}]}
+      }
+    },
+    "strategies": {
+      "type": "array",
+      "items": {"type": "string", "minLength": 1},
+      "uniqueItems": true
+    },
+    "universe": {
+      "type": "object",
+      "required": [
+        "list_sha256_lf", "n_symbols_list", "n_symbols", "membership", "point_in_time",
+        "quarantine_sha256", "n_quarantined", "quarantined"
+      ],
+      "additionalProperties": true,
+      "properties": {
+        "list_sha256_lf": {"$ref": "#/$defs/sha256"},
+        "n_symbols_list": {"type": "integer", "minimum": 0},
+        "n_symbols": {"type": "integer", "minimum": 0},
+        "membership": {"const": "current_list_only"},
+        "point_in_time": {"const": "unsupported"},
+        "quarantine_sha256": {"$ref": "#/$defs/sha256"},
+        "n_quarantined": {"type": "integer", "minimum": 0},
+        "quarantined": {"type": "array", "items": {"$ref": "#/$defs/symbol"}, "uniqueItems": true}
+      }
+    },
+    "data": {
+      "type": "object",
+      "required": ["last_bar", "n_symbols_scanned", "n_symbols_with_bar", "n_symbols_failed", "snapshot_sha256"],
+      "additionalProperties": true,
+      "properties": {
+        "last_bar": {"oneOf": [{"$ref": "#/$defs/date"}, {"type": "null"}]},
+        "n_symbols_scanned": {"type": "integer", "minimum": 0},
+        "n_symbols_with_bar": {"type": "integer", "minimum": 0},
+        "n_symbols_failed": {"type": "integer", "minimum": 0},
+        "snapshot_sha256": {"oneOf": [{"$ref": "#/$defs/sha256"}, {"type": "null"}]}
+      }
+    },
+    "risk": {
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "required": [
+            "equity_idr", "equity_file_sha256", "risk_per_trade", "max_open_risk", "max_positions",
+            "max_participation"
+          ],
+          "additionalProperties": true,
+          "properties": {
+            "equity_idr": {"type": "number", "exclusiveMinimum": 0},
+            "equity_file_sha256": {"$ref": "#/$defs/sha256"},
+            "risk_per_trade": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
+            "max_open_risk": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
+            "max_positions": {"type": "integer", "minimum": 1},
+            "max_participation": {"type": "number", "exclusiveMinimum": 0, "maximum": 1}
+          }
+        }
+      ]
+    },
+    "signals": {"type": "array", "items": {"$ref": "#/$defs/signal"}},
+    "rejected": {"type": "array", "items": {"$ref": "#/$defs/rejection"}},
+    "warnings": {"type": "array", "items": {"type": "string", "minLength": 1}}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"status": {"enum": ["OK", "PARTIAL"]}}},
+      "then": {"properties": {"engine": {"properties": {"commit": {"type": "string"}}}}}
+    },
+    {
+      "if": {"properties": {"status": {"const": "FAILED"}}},
+      "then": {"properties": {"warnings": {"minItems": 1}}}
+    },
+    {
+      "if": {"properties": {"status": {"const": "PARTIAL"}}},
+      "then": {"properties": {"warnings": {"minItems": 1}}}
+    },
+    {
+      "if": {"properties": {"risk": {"type": "object"}}},
+      "then": {
+        "properties": {
+          "signals": {
+            "items": {
+              "properties": {
+                "sizing": {"type": "object"},
+                "stop": {"type": "number"},
+                "stop_basis": {"enum": ["strategy", "atr2x"]}
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {"properties": {"risk": {"type": "null"}}},
+      "then": {
+        "properties": {
+          "warnings": {"minItems": 1},
+          "signals": {"items": {"properties": {"sizing": {"type": "null"}}}},
+          "rejected": {"maxItems": 0}
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "date": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "symbol": {"type": "string", "pattern": "^[A-Z0-9]+\\.JK$"},
+    "signal": {
+      "type": "object",
+      "required": [
+        "symbol", "strategy", "side", "signal_bar", "bars_ago", "signal_close", "ref_close", "stop",
+        "stop_basis", "sizing", "flags"
+      ],
+      "additionalProperties": true,
+      "properties": {
+        "symbol": {"$ref": "#/$defs/symbol"},
+        "strategy": {"type": "string", "minLength": 1},
+        "side": {"enum": ["BUY", "EXIT"]},
+        "signal_bar": {"$ref": "#/$defs/date"},
+        "bars_ago": {"type": "integer", "minimum": 0},
+        "signal_close": {"type": "number", "exclusiveMinimum": 0},
+        "ref_close": {"type": "number", "exclusiveMinimum": 0},
+        "stop": {"oneOf": [{"type": "number", "exclusiveMinimum": 0}, {"type": "null"}]},
+        "stop_basis": {"oneOf": [{"enum": ["strategy", "atr2x"]}, {"type": "null"}]},
+        "sizing": {
+          "oneOf": [
+            {"type": "null"},
+            {
+              "type": "object",
+              "required": ["lots", "shares", "risk_idr", "adv20_value_idr", "participation"],
+              "additionalProperties": true,
+              "properties": {
+                "lots": {"type": "integer", "minimum": 1},
+                "shares": {"type": "integer", "minimum": 100, "multipleOf": 100},
+                "risk_idr": {"type": "number", "exclusiveMinimum": 0},
+                "adv20_value_idr": {"type": "number", "exclusiveMinimum": 0},
+                "participation": {"type": "number", "exclusiveMinimum": 0, "maximum": 1}
+              }
+            }
+          ]
+        },
+        "flags": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true}
+      }
+    },
+    "rejection": {
+      "type": "object",
+      "required": ["symbol", "strategy", "reason"],
+      "additionalProperties": true,
+      "properties": {
+        "symbol": {"$ref": "#/$defs/symbol"},
+        "strategy": {"type": "string", "minLength": 1},
+        "reason": {"enum": ["liquidity", "open_risk_cap", "max_positions", "lot_lt_1", "invalid_stop"]}
+      }
+    }
+  }
+}
