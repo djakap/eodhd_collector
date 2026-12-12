@@ -70,7 +70,13 @@ services:
   # Prefect Worker — runs the collection flows
   # -----------------------------------------------------------------------
   prefect-worker:
-    build: .
+    build:
+      context: .
+      additional_contexts:
+        tradingstrategy: ../trading_strategy
+        lite: ../../quant-platform-lite
+      args:
+        TRADING_STRATEGY_COMMIT: ${TRADING_STRATEGY_COMMIT:-}
     container_name: prefect-worker
     restart: unless-stopped
     depends_on:
@@ -112,6 +118,7 @@ services:
       "
     volumes:
       - worker_logs:/app/logs
+      - screening_reports:/app/reports
       - questdb_data:/questdb-data:ro
       # Named volume avoids the WSL2 bind mount detaching across Docker restarts.
       - backups:/backup
@@ -141,4 +148,7 @@ volumes:
     external: true
   backups:
     name: eodhd_collector_backups
+    external: true
+  screening_reports:
+    name: screening_reports
     external: true

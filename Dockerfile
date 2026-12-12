@@ -11,6 +11,17 @@ WORKDIR /app
 COPY requirements-prefect.txt .
 RUN pip install --no-cache-dir -r requirements-prefect.txt
 
+COPY requirements-engine.txt .
+RUN python -m venv /opt/engine-venv && /opt/engine-venv/bin/pip install --no-cache-dir -r requirements-engine.txt
+ARG TRADING_STRATEGY_COMMIT=""
+RUN echo "$TRADING_STRATEGY_COMMIT" | grep -Eq '^[0-9a-f]{40}$' \
+    || (echo "build arg TRADING_STRATEGY_COMMIT must be a 40-hex commit" >&2; exit 1)
+ENV TRADING_STRATEGY_COMMIT=$TRADING_STRATEGY_COMMIT
+COPY --from=tradingstrategy src/ /opt/tradingStrategy/src/
+COPY --from=tradingstrategy trading_app/ /opt/tradingStrategy/trading_app/
+COPY --from=tradingstrategy syariah_stocks.txt symbol_quarantine.json /opt/tradingStrategy/
+COPY --from=lite config/equity.yaml /opt/quant-platform-lite/config/equity.yaml
+
 # Copy application code
 COPY api/ api/
 COPY collectors/ collectors/

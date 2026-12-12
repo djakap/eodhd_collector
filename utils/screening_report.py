@@ -23,6 +23,7 @@ SCHEMA_SHA256 = "0e47f3cd752c32cd4f37693338bc4e84b601cc6177d3d79cf070991a632d64d
 JAKARTA = ZoneInfo("Asia/Jakarta")
 REPORT_LABEL = "RESEARCH — belum tervalidasi, bukan sinyal untuk dieksekusi"
 SIZING_WARNING = "sizing not computed: risk layer not available (RISK-001)"
+PARITY_WARNING = "parity with the LITE-001 reference run not yet tested"
 
 
 @dataclass(frozen=True)
@@ -52,6 +53,9 @@ class EngineRun:
     n_symbols_failed: int
     signals: tuple[EngineSignal, ...]
     warnings: tuple[str, ...] = ()
+    risk: dict | None = None
+    sized: tuple[dict, ...] = ()
+    rejected: tuple[dict, ...] = ()
 
 
 class EngineUnavailable(RuntimeError):
@@ -123,6 +127,19 @@ def _signal_fields(signal: EngineSignal) -> dict:
     }
 
 
+def _sized_signal_fields(run: EngineRun) -> list[dict]:
+    by_key = {(signal.symbol, signal.strategy): signal for signal in run.signals}
+    signals = []
+    for item in run.sized:
+        key = (item["symbol"], item["strategy"])
+        if key not in by_key:
+            raise ScreeningReportError(f"sized item has no matching signal: {key!r}")
+        fields = _signal_fields(by_key[key])
+        fields.update({name: item[name] for name in ("stop", "stop_basis", "sizing", "flags")})
+        signals.append(fields)
+    return signals
+
+
 def build_report(
     *,
     as_of_bar: str,
@@ -140,6 +157,8 @@ def build_report(
 
     quarantined = quarantine["symbols"]
     signals = []
+    risk = None
+    rejected = []
     if engine_run is None:
         status = "FAILED"
         warnings = [f"engine error: {type(engine_error).__name__}: {engine_error}"]
@@ -164,7 +183,16 @@ def build_report(
         n_symbols_with_bar = engine_run.n_symbols_with_bar
         n_symbols_failed = engine_run.n_symbols_failed
         if status != "FAILED":
-            signals = [_signal_fields(signal) for signal in engine_run.signals]
+            risk = engine_run.risk
+            if risk is None:
+                signals = [_signal_fields(signal) for signal in engine_run.signals]
+            else:
+                signals = _sized_signal_fields(engine_run)
+                rejected = list(engine_run.rejected)
+
+    if risk is None:
+        warnings.append(SIZING_WARNING)
+    warnings.append(PARITY_WARNING)
 
     return {
         "schema": "qp.screening-report.v1",
@@ -193,10 +221,10 @@ def build_report(
             "n_symbols_failed": n_symbols_failed,
             "snapshot_sha256": None,
         },
-        "risk": None,
+        "risk": risk,
         "signals": signals,
-        "rejected": [],
-        "warnings": [*warnings, SIZING_WARNING],
+        "rejected": rejected,
+        "warnings": warnings,
     }
 
 
@@ -229,6 +257,7 @@ def write_report(report: dict, report_dir: str | Path, rerun: bool = False) -> P
             with temporary:
                 json.dump(report, temporary, ensure_ascii=False, indent=2, allow_nan=False)
                 temporary.write("\n")
+                os.fchmod(temporary.fileno(), 0o644)
             os.replace(temporary.name, path)
         finally:
             Path(temporary.name).unlink(missing_ok=True)

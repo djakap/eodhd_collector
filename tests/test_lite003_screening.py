@@ -130,7 +130,7 @@ def test_s3_ok_report(statements, engine_run):
     assert report["universe"]["n_symbols"] == 648
     assert report["universe"]["membership"] == "current_list_only"
     assert report["generated_at"] == "2026-12-11T20:41:07+07:00"
-    assert report["warnings"] == [SIZING_WARNING]
+    assert report["warnings"] == [SIZING_WARNING, "parity with the LITE-001 reference run not yet tested"]
     assert report["risk"] is None
     assert report["rejected"] == []
     assert report["signals"] == [
@@ -157,7 +157,9 @@ def test_s4_partial_missing_bars_completes(monkeypatch, screening, engine_run, t
     report = _read_report(tmp_path)
     assert report["status"] == "PARTIAL"
     assert len(report["signals"]) == 2
-    assert report["warnings"] == [f"3 symbols had no bar for {AS_OF_BAR}", SIZING_WARNING]
+    assert report["warnings"] == [
+        f"3 symbols had no bar for {AS_OF_BAR}", SIZING_WARNING, "parity with the LITE-001 reference run not yet tested",
+    ]
 
 
 def test_s5_partial_engine_failure_fails_after_writing(monkeypatch, screening, engine_run, tmp_path):
@@ -170,7 +172,10 @@ def test_s5_partial_engine_failure_fails_after_writing(monkeypatch, screening, e
     report = _read_report(tmp_path)
     assert report["status"] == "PARTIAL"
     assert len(report["signals"]) == 2
-    assert report["warnings"] == ["stub warning", "2 symbols failed in the engine", SIZING_WARNING]
+    assert report["warnings"] == [
+        "stub warning", "2 symbols failed in the engine", SIZING_WARNING,
+        "parity with the LITE-001 reference run not yet tested",
+    ]
 
 
 def test_s6_unwired_engine_fails_after_writing(screening, tmp_path):
@@ -194,8 +199,9 @@ def test_s6_unwired_engine_fails_after_writing(screening, tmp_path):
     }
     assert report["signals"] == []
     assert report["warnings"] == [
-        "engine error: EngineUnavailable: LITE-003 skeleton: engine not wired",
+        "engine error: EngineUnavailable: TRADING_STRATEGY_COMMIT must be a 40-hex commit",
         SIZING_WARNING,
+        "parity with the LITE-001 reference run not yet tested",
     ]
 
 
@@ -211,7 +217,7 @@ def test_s7_universe_hash_mismatch(statements, engine_run, hash_field):
     assert report["signals"] == []
     assert report["warnings"][0].startswith("universe mismatch: ")
     assert hash_field in report["warnings"][0]
-    assert report["warnings"][-1] == SIZING_WARNING
+    assert report["warnings"][-2:] == [SIZING_WARNING, "parity with the LITE-001 reference run not yet tested"]
 
 
 def test_s8_no_bar(statements, engine_run):
@@ -222,7 +228,9 @@ def test_s8_no_bar(statements, engine_run):
 
     assert report["status"] == "FAILED"
     assert report["signals"] == []
-    assert report["warnings"] == [f"no 1d bar for {AS_OF_BAR}", SIZING_WARNING]
+    assert report["warnings"] == [
+        f"no 1d bar for {AS_OF_BAR}", SIZING_WARNING, "parity with the LITE-001 reference run not yet tested",
+    ]
 
 
 def test_s9_atomic_write_and_explicit_rerun(monkeypatch, screening, engine_run, tmp_path):
@@ -252,7 +260,9 @@ def test_s9_atomic_write_and_explicit_rerun(monkeypatch, screening, engine_run, 
     assert replace_file.call_count == 1
 
     screening.screening_1d_flow.fn(AS_OF_BAR, report_dir=tmp_path, rerun=True)
-    assert _read_report(tmp_path)["warnings"] == ["rerun", SIZING_WARNING]
+    assert _read_report(tmp_path)["warnings"] == [
+        "rerun", SIZING_WARNING, "parity with the LITE-001 reference run not yet tested",
+    ]
     assert list(path.parent.iterdir()) == [path]
 
 

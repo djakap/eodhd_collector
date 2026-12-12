@@ -6,10 +6,10 @@ from prefect import flow, get_run_logger
 
 from config.universe import symbol_quarantine_statement, universe_statement
 from flows.run_outcome import raise_if_incomplete
+from utils import screening_engine
 from utils.screening_report import (
     JAKARTA,
     EngineRun,
-    EngineUnavailable,
     build_report,
     validate_report,
     write_report,
@@ -17,7 +17,7 @@ from utils.screening_report import (
 
 
 def run_engine(as_of_bar: str, strategies: list[str] | None) -> EngineRun:
-    raise EngineUnavailable("LITE-003 skeleton: engine not wired")
+    return screening_engine.run_engine(as_of_bar, strategies)
 
 
 @flow(name="Screening 1d")
