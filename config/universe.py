@@ -15,8 +15,8 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 AUTHORITATIVE_UNIVERSE_PATH = Path(__file__).with_name("syariah_stocks.txt")
 UNIVERSE_MANIFEST_PATH = Path(__file__).with_name("universe.json")
 SYMBOL_QUARANTINE_PATH = Path(__file__).with_name("symbol_quarantine.json")
-SYMBOL_QUARANTINE_SHA256_LF = "107bb4bcdffdb58a438d94f2b59b22f1d7256f8e138da7fe49d777a88e839555"
-SYMBOL_QUARANTINE_COUNT = 3
+SYMBOL_QUARANTINE_SHA256_LF = "c9574cffd5114f0a4434b3941267f8e6b42ab59bff32bdffcf6b24ee6fcd7cf0"
+SYMBOL_QUARANTINE_COUNT = 4
 
 
 class UniverseContractError(ValueError):

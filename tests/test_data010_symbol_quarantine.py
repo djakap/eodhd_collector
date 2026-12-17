@@ -7,8 +7,8 @@ from config.universe import AUTHORITATIVE_UNIVERSE_PATH, normalize_lf, parse_sym
 
 
 QUARANTINE_PATH = AUTHORITATIVE_UNIVERSE_PATH.with_name("symbol_quarantine.json")
-QUARANTINE_SHA256 = "107bb4bcdffdb58a438d94f2b59b22f1d7256f8e138da7fe49d777a88e839555"
-QUARANTINED_SYMBOLS = ["PPGL.JK", "PSSI.JK", "RDTX.JK"]
+QUARANTINE_SHA256 = "c9574cffd5114f0a4434b3941267f8e6b42ab59bff32bdffcf6b24ee6fcd7cf0"
+QUARANTINED_SYMBOLS = ["PBSA.JK", "PPGL.JK", "PSSI.JK", "RDTX.JK"]
 
 
 def _entries():

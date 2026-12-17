@@ -1,10 +1,17 @@
 {
   "list_id": "idx-syariah-symbol-quarantine",
-  "version": 1,
-  "as_of": "2026-12-04",
-  "decided_by": "owner, 2026-12-04 (quant-platform-lite planning/briefs/2026-12-04-garis-mvp.md point 1)",
+  "version": 2,
+  "as_of": "2026-12-16",
+  "decided_by": "owner, 2026-12-04 (quant-platform-lite planning/briefs/2026-12-04-garis-mvp.md point 1); PBSA.JK added by the owner, 2026-12-16 (quant-platform-lite planning/briefs/2026-12-16-keputusan-owner-sprint-2.md K3)",
   "semantics": "Symbols excluded from the research and screening universe. Collection is not affected.",
   "symbols": [
+    {
+      "symbol": "PBSA.JK",
+      "reason": "d bars not adjusted for the split of 2026-10-14: nightly-data-check split_stale on 4 daily bars, every nightly since 2026-12-14, after the heal",
+      "reference": "quant-platform-lite planning/reviews/DATA-010.md section 5",
+      "added": "2026-12-16",
+      "exit_condition": "split_stale absent for PBSA.JK in a nightly-data-check, or owner decision"
+    },
     {
       "symbol": "PPGL.JK",
       "reason": "pre-split 1h bar left after the 1.66667/1 split of 2026-11-03",

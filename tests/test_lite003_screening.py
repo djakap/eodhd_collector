@@ -16,8 +16,8 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 AS_OF_BAR = "2026-12-11"
 SCHEMA_SHA256 = "0e47f3cd752c32cd4f37693338bc4e84b601cc6177d3d79cf070991a632d64db"
-QUARANTINE_SHA256 = "107bb4bcdffdb58a438d94f2b59b22f1d7256f8e138da7fe49d777a88e839555"
-QUARANTINED = ["PPGL.JK", "PSSI.JK", "RDTX.JK"]
+QUARANTINE_SHA256 = "c9574cffd5114f0a4434b3941267f8e6b42ab59bff32bdffcf6b24ee6fcd7cf0"
+QUARANTINED = ["PBSA.JK", "PPGL.JK", "PSSI.JK", "RDTX.JK"]
 SIZING_WARNING = "sizing not computed: risk layer not available (RISK-001)"
 INCOMPLETE = "^RUN TIDAK LENGKAP — Screening 1d"
 
@@ -127,7 +127,7 @@ def test_s3_ok_report(statements, engine_run):
     validate_report(report)
 
     assert report["status"] == "OK"
-    assert report["universe"]["n_symbols"] == 648
+    assert report["universe"]["n_symbols"] == 647
     assert report["universe"]["membership"] == "current_list_only"
     assert report["generated_at"] == "2026-12-11T20:41:07+07:00"
     assert report["warnings"] == [SIZING_WARNING, "parity with the LITE-001 reference run not yet tested"]
@@ -148,7 +148,7 @@ def test_s3_ok_report(statements, engine_run):
 
 
 def test_s4_partial_missing_bars_completes(monkeypatch, screening, engine_run, tmp_path):
-    mock_engine = Mock(return_value=replace(engine_run, n_symbols_with_bar=645))
+    mock_engine = Mock(return_value=replace(engine_run, n_symbols_with_bar=len(engine_run.symbols) - 3))
     monkeypatch.setattr(screening, "run_engine", mock_engine)
 
     screening.screening_1d_flow.fn(AS_OF_BAR, ["fable_donchian"], report_dir=tmp_path)
@@ -189,7 +189,7 @@ def test_s6_unwired_engine_fails_after_writing(screening, tmp_path):
     assert report["status"] == "FAILED"
     assert report["engine"]["commit"] is None
     assert report["strategies"] == ["fable_donchian"]
-    assert report["universe"]["n_symbols"] == 648
+    assert report["universe"]["n_symbols"] == 647
     assert report["data"] == {
         "last_bar": None,
         "n_symbols_scanned": 0,

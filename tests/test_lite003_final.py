@@ -299,7 +299,7 @@ def test_e8_adapter_filters_quarantine_and_passes_identity(monkeypatch, tmp_path
     _adapter_env(monkeypatch, root)
     run = run_engine(DAY, ["alpha"])
     assert run.symbols == tuple(sorted(run.symbols))
-    assert len(run.symbols) == 648
+    assert len(run.symbols) == 647
     assert not set(run.symbols) & set(symbol_quarantine_statement()["symbols"])
     assert run.list_sha256_lf == universe_statement()["sha256_lf"]
     assert run.quarantine_sha256 == symbol_quarantine_statement()["sha256_lf"]
