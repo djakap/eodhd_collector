@@ -421,11 +421,11 @@ def test_e12_build_context_pins_and_external_volume():
     assert compose["volumes"]["screening_reports"] == {"name": "screening_reports", "external": True}
 
 
-def test_e13_schedule_stays_inactive():
+def test_e13_schedule_is_active():
     prefect = yaml.safe_load((ROOT / "prefect.yaml").read_text(encoding="utf-8"))
     deployment, = (item for item in prefect["deployments"] if item["name"] == "screening-1d")
     schedule, = deployment["schedules"]
-    assert schedule["active"] is False
+    assert schedule["active"] is True
 
 
 def test_e14_flow_writes_partial_then_fails_on_fetch_error(monkeypatch, tmp_path):

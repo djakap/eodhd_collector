@@ -3,6 +3,7 @@
 from datetime import datetime
 
 from prefect import flow, get_run_logger
+from prefect.runtime import flow_run
 
 from config.universe import symbol_quarantine_statement, universe_statement
 from flows.run_outcome import raise_if_incomplete
@@ -20,6 +21,12 @@ def run_engine(as_of_bar: str, strategies: list[str] | None) -> EngineRun:
     return screening_engine.run_engine(as_of_bar, strategies)
 
 
+def scheduled_as_of_bar(scheduled_start: datetime) -> str:
+    if scheduled_start.utcoffset() is None:
+        raise ValueError("scheduled start time has no time zone")
+    return scheduled_start.astimezone(JAKARTA).date().isoformat()
+
+
 @flow(name="Screening 1d")
 def screening_1d_flow(
     as_of_bar: str | None = None,
@@ -28,7 +35,14 @@ def screening_1d_flow(
     rerun: bool = False,
 ) -> None:
     if as_of_bar is None:
-        as_of_bar = datetime.now(JAKARTA).date().isoformat()
+        scheduled_start = flow_run.scheduled_start_time
+        as_of_bar = scheduled_as_of_bar(scheduled_start)
+        get_run_logger().info(
+            "as_of_bar=%s source=scheduled_start_time scheduled=%s",
+            as_of_bar, scheduled_start.isoformat(),
+        )
+    else:
+        get_run_logger().info("as_of_bar=%s source=parameter", as_of_bar)
     universe = universe_statement()
     quarantine = symbol_quarantine_statement()
 

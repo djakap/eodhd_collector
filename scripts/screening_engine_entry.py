@@ -120,7 +120,9 @@ def _size_scans(scans, equity_file, risk_module):
         {"symbol": item.symbol, "strategy": item.strategy, **fields[item.symbol, item.strategy]}
         for item in result.sized
     ]
-    return risk, sized, rejected, []
+    invalid_stop_count = sum(item["reason"] == "invalid_stop" for item in rejected)
+    warnings = [f"{invalid_stop_count} signals rejected: invalid_stop"] if invalid_stop_count else []
+    return risk, sized, rejected, warnings
 
 
 def _run(payload):

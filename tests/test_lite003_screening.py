@@ -281,7 +281,7 @@ def test_s10_invalid_report_is_not_written(monkeypatch, screening, statements, e
     assert not list(tmp_path.rglob("*.json"))
 
 
-def test_s11_inactive_deployment_entrypoint():
+def test_s11_active_deployment_entrypoint():
     from prefect.flows import load_flow_from_entrypoint
 
     deployments = yaml.safe_load((ROOT / "prefect.yaml").read_text(encoding="utf-8"))["deployments"]
@@ -291,7 +291,7 @@ def test_s11_inactive_deployment_entrypoint():
     assert screening["work_pool"] == {"name": "default-agent-pool"}
     assert screening["concurrency_limit"] == {"limit": 1, "collision_strategy": "CANCEL_NEW"}
     assert screening["schedules"] == [
-        {"cron": "40 20 * * 1-5", "timezone": "Asia/Jakarta", "active": False},
+        {"cron": "40 20 * * 1-5", "timezone": "Asia/Jakarta", "active": True},
     ]
     loaded_flow = load_flow_from_entrypoint(screening["entrypoint"], use_placeholder_flow=False)
     assert loaded_flow.fn.__name__ == "screening_1d_flow"

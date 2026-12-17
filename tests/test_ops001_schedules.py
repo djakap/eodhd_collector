@@ -19,6 +19,7 @@ CRONS = {
     "fundamentals-sweep": "0 10 * * 6",
     "valuation-snapshot": "20 8 * * 1-5",
     "nightly-data-check": "35 20 * * 1-5",
+    "screening-1d": "40 20 * * 1-5",
     "yfinance-price-update": "35 16 * * 1-5",
     "yfinance-price-verify": "0 20 * * 1-5",
     "intraday-live": "20 9-16 * * 1-5",
@@ -33,6 +34,7 @@ DURATIONS = {
     "backup-copy": (0.0, "max"),
     "intraday-live": (8.3, "max"),
     "nightly-data-check": (3.6, "healthy"),
+    "screening-1d": (0.8, "max"),
     "yfinance-price-update": (28.4, "median"),
     "yfinance-price-verify": (28.4, "median"),
 }
